@@ -69,8 +69,16 @@ export default function CheckoutPage() {
 
   // 결제 요청
   const handlePayment = async () => {
-    if (!shippingInfo.name || !shippingInfo.phone || !shippingInfo.address) {
-      alert('배송 정보를 모두 입력해주세요.');
+    if (!shippingInfo.name) {
+      alert('받는 분 이름을 입력해주세요.');
+      return;
+    }
+    if (!shippingInfo.phone) {
+      alert('연락처를 입력해주세요.');
+      return;
+    }
+    if (!shippingInfo.address) {
+      alert('주소를 입력해주세요.');
       return;
     }
 
