@@ -67,6 +67,12 @@ export default function CheckoutPage() {
     return `ORDER_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
   };
 
+  // 전화번호 유효성 검사
+  const isValidPhone = (phone: string) => {
+    const phoneNumber = phone.replace(/[^0-9]/g, '');
+    return /^01[0-9]{8,9}$/.test(phoneNumber);
+  };
+
   // 결제 요청
   const handlePayment = async () => {
     if (!shippingInfo.name) {
@@ -75,6 +81,10 @@ export default function CheckoutPage() {
     }
     if (!shippingInfo.phone) {
       alert('연락처를 입력해주세요.');
+      return;
+    }
+    if (!isValidPhone(shippingInfo.phone)) {
+      alert('올바른 전화번호 형식이 아닙니다. (예: 010-1234-5678)');
       return;
     }
     if (!shippingInfo.address) {
