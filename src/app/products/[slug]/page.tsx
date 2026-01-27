@@ -3,7 +3,9 @@
 import { use, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, useRouter } from 'next/navigation';
+import { useCart } from '@/contexts/CartContext';
+import { useWishlist } from '@/contexts/WishlistContext';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import ProductCard from '@/components/product/ProductCard';
@@ -39,6 +41,10 @@ export default function ProductDetailPage({
     notFound();
   }
 
+  const router = useRouter();
+  const { addToCart } = useCart();
+  const { addToWishlist, isInWishlist } = useWishlist();
+
   const [selectedImage, setSelectedImage] = useState(0);
   const [quantity, setQuantity] = useState(1);
 
@@ -56,18 +62,23 @@ export default function ProductDetailPage({
   };
 
   const handleAddToCart = () => {
-    // TODO: 장바구니 추가 로직
+    addToCart(product, quantity);
     alert(`장바구니에 ${quantity}개 추가되었습니다!`);
   };
 
   const handleAddToWishlist = () => {
-    // TODO: 위시리스트 추가 로직
+    if (isInWishlist(product.id)) {
+      alert('이미 위시리스트에 있는 상품입니다.');
+      return;
+    }
+    addToWishlist(product);
     alert('위시리스트에 추가되었습니다!');
   };
 
   const handleBuyNow = () => {
-    // TODO: 바로구매 로직
-    alert('결제 페이지로 이동합니다!');
+    // 장바구니에 추가하고 바로 결제 페이지로 이동
+    addToCart(product, quantity);
+    router.push('/checkout');
   };
 
   return (

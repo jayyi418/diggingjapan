@@ -1,24 +1,28 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { useCart } from '@/contexts/CartContext';
-import { ChevronLeft, CreditCard, Building, Smartphone } from 'lucide-react';
+import { ChevronLeft, CreditCard, Building2, Wallet } from 'lucide-react';
+import { loadTossPayments } from '@tosspayments/tosspayments-sdk';
 
-type PaymentMethod = 'card' | 'bank' | 'toss';
+// 토스페이먼츠 클라이언트 키
+const clientKey = process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY || 'test_gck_docs_Ovk5rk1EwkEbP0W43n07xlzm';
+
+type PaymentMethodType = 'CARD' | 'TRANSFER' | 'VIRTUAL_ACCOUNT';
 
 export default function CheckoutPage() {
-  const router = useRouter();
-  const { items, totalPrice, clearCart } = useCart();
+  const { items, totalPrice } = useCart();
   const [isProcessing, setIsProcessing] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
+  const [ready, setReady] = useState(false);
+  const [selectedMethod, setSelectedMethod] = useState<PaymentMethodType>('CARD');
+  const tossPaymentsRef = useRef<Awaited<ReturnType<typeof loadTossPayments>> | null>(null);
 
   const [shippingInfo, setShippingInfo] = useState({
     name: '',
@@ -36,28 +40,74 @@ export default function CheckoutPage() {
   const shippingFee = totalPrice >= 50000 ? 0 : 3000;
   const finalPrice = totalPrice + shippingFee;
 
+  // 토스페이먼츠 초기화
+  useEffect(() => {
+    if (items.length === 0) return;
+
+    async function initTossPayments() {
+      try {
+        const tossPayments = await loadTossPayments(clientKey);
+        tossPaymentsRef.current = tossPayments;
+        setReady(true);
+      } catch (error) {
+        console.error('토스페이먼츠 초기화 실패:', error);
+      }
+    }
+
+    initTossPayments();
+  }, [items.length]);
+
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
     setShippingInfo((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // 랜덤 주문 ID 생성
+  const generateOrderId = () => {
+    return `ORDER_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
+  };
 
+  // 결제 요청
+  const handlePayment = async () => {
     if (!shippingInfo.name || !shippingInfo.phone || !shippingInfo.address) {
       alert('배송 정보를 모두 입력해주세요.');
       return;
     }
 
+    if (!tossPaymentsRef.current) {
+      alert('결제 모듈이 준비되지 않았습니다. 잠시 후 다시 시도해주세요.');
+      return;
+    }
+
     setIsProcessing(true);
 
-    // TODO: 실제 결제 로직 구현 (토스페이먼츠 연동)
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    try {
+      // 주문 상품명 생성
+      const orderName = items.length > 1
+        ? `${items[0].product.name} 외 ${items.length - 1}건`
+        : items[0].product.name;
 
-    alert('주문이 완료되었습니다! (Mock)');
-    clearCart();
-    setIsProcessing(false);
-    router.push('/');
+      // 결제창 직접 호출
+      const payment = tossPaymentsRef.current.payment({ customerKey: 'ANONYMOUS' });
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await payment.requestPayment({
+        method: selectedMethod,
+        amount: {
+          currency: 'KRW',
+          value: finalPrice,
+        },
+        orderId: generateOrderId(),
+        orderName: orderName,
+        successUrl: `${window.location.origin}/checkout/success`,
+        failUrl: `${window.location.origin}/checkout/fail`,
+        customerName: shippingInfo.name,
+        customerMobilePhone: shippingInfo.phone.replace(/-/g, ''),
+      } as any);
+    } catch (error) {
+      console.error('결제 요청 실패:', error);
+      setIsProcessing(false);
+    }
   };
 
   if (items.length === 0) {
@@ -99,242 +149,231 @@ export default function CheckoutPage() {
 
           <h1 className="text-2xl md:text-3xl font-bold mb-8">주문/결제</h1>
 
-          <form onSubmit={handleSubmit}>
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-              {/* 주문 정보 입력 */}
-              <div className="lg:col-span-2 space-y-6">
-                {/* 배송 정보 */}
-                <div className="bg-white rounded-lg p-6">
-                  <h2 className="text-lg font-semibold mb-4">배송 정보</h2>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            {/* 주문 정보 입력 */}
+            <div className="lg:col-span-2 space-y-6">
+              {/* 배송 정보 */}
+              <div className="bg-white rounded-lg p-6">
+                <h2 className="text-lg font-semibold mb-4">배송 정보</h2>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium mb-2">
-                        받는 분 <span className="text-red-500">*</span>
-                      </label>
-                      <Input
-                        name="name"
-                        placeholder="이름"
-                        value={shippingInfo.name}
-                        onChange={handleInputChange}
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium mb-2">
-                        연락처 <span className="text-red-500">*</span>
-                      </label>
-                      <Input
-                        name="phone"
-                        placeholder="010-0000-0000"
-                        value={shippingInfo.phone}
-                        onChange={handleInputChange}
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="mt-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
                     <label className="block text-sm font-medium mb-2">
-                      우편번호
-                    </label>
-                    <div className="flex gap-2">
-                      <Input
-                        name="zipCode"
-                        placeholder="우편번호"
-                        value={shippingInfo.zipCode}
-                        onChange={handleInputChange}
-                        className="max-w-[200px]"
-                      />
-                      <Button type="button" variant="outline">
-                        주소 검색
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="mt-4">
-                    <label className="block text-sm font-medium mb-2">
-                      주소 <span className="text-red-500">*</span>
+                      받는 분 <span className="text-red-500">*</span>
                     </label>
                     <Input
-                      name="address"
-                      placeholder="주소"
-                      value={shippingInfo.address}
+                      name="name"
+                      placeholder="이름"
+                      value={shippingInfo.name}
                       onChange={handleInputChange}
                       required
                     />
                   </div>
-
-                  <div className="mt-4">
+                  <div>
                     <label className="block text-sm font-medium mb-2">
-                      상세 주소
+                      연락처 <span className="text-red-500">*</span>
                     </label>
                     <Input
-                      name="addressDetail"
-                      placeholder="상세 주소"
-                      value={shippingInfo.addressDetail}
+                      name="phone"
+                      placeholder="010-0000-0000"
+                      value={shippingInfo.phone}
                       onChange={handleInputChange}
+                      required
                     />
                   </div>
+                </div>
 
-                  <div className="mt-4">
-                    <label className="block text-sm font-medium mb-2">
-                      배송 메모
-                    </label>
-                    <select
-                      name="memo"
-                      value={shippingInfo.memo}
+                <div className="mt-4">
+                  <label className="block text-sm font-medium mb-2">
+                    우편번호
+                  </label>
+                  <div className="flex gap-2">
+                    <Input
+                      name="zipCode"
+                      placeholder="우편번호"
+                      value={shippingInfo.zipCode}
                       onChange={handleInputChange}
-                      className="w-full border border-input rounded-md px-3 py-2 text-sm bg-background"
-                    >
-                      <option value="">배송 메모를 선택하세요</option>
-                      <option value="door">문 앞에 놓아주세요</option>
-                      <option value="guard">경비실에 맡겨주세요</option>
-                      <option value="call">배송 전 연락 부탁드립니다</option>
-                      <option value="box">택배함에 넣어주세요</option>
-                    </select>
+                      className="max-w-[200px]"
+                    />
+                    <Button type="button" variant="outline">
+                      주소 검색
+                    </Button>
                   </div>
                 </div>
 
-                {/* 주문 상품 */}
-                <div className="bg-white rounded-lg p-6">
-                  <h2 className="text-lg font-semibold mb-4">주문 상품</h2>
-                  <div className="space-y-4">
-                    {items.map((item) => (
-                      <div key={item.product.id} className="flex gap-4">
-                        <div className="relative w-20 h-20 rounded-md overflow-hidden bg-muted flex-shrink-0">
-                          <Image
-                            src={item.product.images[0]?.url || '/placeholder.jpg'}
-                            alt={item.product.name}
-                            fill
-                            className="object-cover"
-                            sizes="80px"
-                          />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="font-medium line-clamp-1">
-                            {item.product.name}
-                          </p>
-                          <p className="text-sm text-muted-foreground">
-                            수량: {item.quantity}개
-                          </p>
-                          <p className="text-sm font-semibold text-primary">
-                            {formatPrice(item.product.price * item.quantity)}원
-                          </p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                <div className="mt-4">
+                  <label className="block text-sm font-medium mb-2">
+                    주소 <span className="text-red-500">*</span>
+                  </label>
+                  <Input
+                    name="address"
+                    placeholder="주소"
+                    value={shippingInfo.address}
+                    onChange={handleInputChange}
+                    required
+                  />
                 </div>
 
-                {/* 결제 수단 */}
-                <div className="bg-white rounded-lg p-6">
-                  <h2 className="text-lg font-semibold mb-4">결제 수단</h2>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('card')}
-                      className={`p-4 rounded-lg border-2 transition-colors ${
-                        paymentMethod === 'card'
-                          ? 'border-primary bg-primary/5'
-                          : 'border-border hover:border-primary/50'
-                      }`}
-                    >
-                      <CreditCard className="h-6 w-6 mx-auto mb-2" />
-                      <p className="text-sm font-medium">신용/체크카드</p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('bank')}
-                      className={`p-4 rounded-lg border-2 transition-colors ${
-                        paymentMethod === 'bank'
-                          ? 'border-primary bg-primary/5'
-                          : 'border-border hover:border-primary/50'
-                      }`}
-                    >
-                      <Building className="h-6 w-6 mx-auto mb-2" />
-                      <p className="text-sm font-medium">계좌이체</p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('toss')}
-                      className={`p-4 rounded-lg border-2 transition-colors ${
-                        paymentMethod === 'toss'
-                          ? 'border-primary bg-primary/5'
-                          : 'border-border hover:border-primary/50'
-                      }`}
-                    >
-                      <Smartphone className="h-6 w-6 mx-auto mb-2" />
-                      <p className="text-sm font-medium">토스페이</p>
-                    </button>
-                  </div>
+                <div className="mt-4">
+                  <label className="block text-sm font-medium mb-2">
+                    상세 주소
+                  </label>
+                  <Input
+                    name="addressDetail"
+                    placeholder="상세 주소"
+                    value={shippingInfo.addressDetail}
+                    onChange={handleInputChange}
+                  />
+                </div>
+
+                <div className="mt-4">
+                  <label className="block text-sm font-medium mb-2">
+                    배송 메모
+                  </label>
+                  <select
+                    name="memo"
+                    value={shippingInfo.memo}
+                    onChange={handleInputChange}
+                    className="w-full border border-input rounded-md px-3 py-2 text-sm bg-background"
+                  >
+                    <option value="">배송 메모를 선택하세요</option>
+                    <option value="door">문 앞에 놓아주세요</option>
+                    <option value="guard">경비실에 맡겨주세요</option>
+                    <option value="call">배송 전 연락 부탁드립니다</option>
+                    <option value="box">택배함에 넣어주세요</option>
+                  </select>
                 </div>
               </div>
 
-              {/* 결제 요약 */}
-              <div className="lg:col-span-1">
-                <div className="bg-white rounded-lg p-6 sticky top-32">
-                  <h2 className="text-lg font-semibold mb-4">결제 금액</h2>
-
-                  <div className="space-y-3 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">상품 금액</span>
-                      <span>{formatPrice(totalPrice)}원</span>
+              {/* 주문 상품 */}
+              <div className="bg-white rounded-lg p-6">
+                <h2 className="text-lg font-semibold mb-4">주문 상품</h2>
+                <div className="space-y-4">
+                  {items.map((item) => (
+                    <div key={item.product.id} className="flex gap-4">
+                      <div className="relative w-20 h-20 rounded-md overflow-hidden bg-muted flex-shrink-0">
+                        <Image
+                          src={item.product.images[0]?.url || '/placeholder.jpg'}
+                          alt={item.product.name}
+                          fill
+                          className="object-cover"
+                          sizes="80px"
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-medium line-clamp-1">
+                          {item.product.name}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          수량: {item.quantity}개
+                        </p>
+                        <p className="text-sm font-semibold text-primary">
+                          {formatPrice(item.product.price * item.quantity)}원
+                        </p>
+                      </div>
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">배송비</span>
-                      <span>
-                        {shippingFee === 0 ? (
-                          <span className="text-green-600">무료</span>
-                        ) : (
-                          `${formatPrice(shippingFee)}원`
-                        )}
-                      </span>
-                    </div>
-                  </div>
+                  ))}
+                </div>
+              </div>
 
-                  <Separator className="my-4" />
-
-                  <div className="flex justify-between items-center mb-6">
-                    <span className="font-semibold">총 결제 금액</span>
-                    <span className="text-xl font-bold text-primary">
-                      {formatPrice(finalPrice)}원
-                    </span>
-                  </div>
-
-                  {/* 약관 동의 */}
-                  <label className="flex items-start gap-2 mb-6 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="mt-1 rounded"
-                      required
-                    />
-                    <span className="text-sm text-muted-foreground">
-                      주문 내용을 확인하였으며, 결제에 동의합니다.
-                    </span>
-                  </label>
-
-                  <Button
-                    type="submit"
-                    className="w-full"
-                    size="lg"
-                    disabled={isProcessing}
+              {/* 결제 수단 선택 */}
+              <div className="bg-white rounded-lg p-6">
+                <h2 className="text-lg font-semibold mb-4">결제 수단</h2>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMethod('CARD')}
+                    className={`p-4 rounded-lg border-2 transition-colors ${
+                      selectedMethod === 'CARD'
+                        ? 'border-primary bg-primary/5'
+                        : 'border-border hover:border-primary/50'
+                    }`}
                   >
-                    {isProcessing
-                      ? '결제 처리 중...'
-                      : `${formatPrice(finalPrice)}원 결제하기`}
-                  </Button>
-
-                  {/* 토스페이먼츠 로고 */}
-                  <div className="mt-4 text-center">
-                    <p className="text-xs text-muted-foreground">
-                      결제는 토스페이먼츠를 통해 안전하게 처리됩니다
-                    </p>
-                  </div>
+                    <CreditCard className="h-6 w-6 mx-auto mb-2" />
+                    <p className="text-sm font-medium">신용/체크카드</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMethod('TRANSFER')}
+                    className={`p-4 rounded-lg border-2 transition-colors ${
+                      selectedMethod === 'TRANSFER'
+                        ? 'border-primary bg-primary/5'
+                        : 'border-border hover:border-primary/50'
+                    }`}
+                  >
+                    <Building2 className="h-6 w-6 mx-auto mb-2" />
+                    <p className="text-sm font-medium">계좌이체</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMethod('VIRTUAL_ACCOUNT')}
+                    className={`p-4 rounded-lg border-2 transition-colors ${
+                      selectedMethod === 'VIRTUAL_ACCOUNT'
+                        ? 'border-primary bg-primary/5'
+                        : 'border-border hover:border-primary/50'
+                    }`}
+                  >
+                    <Wallet className="h-6 w-6 mx-auto mb-2" />
+                    <p className="text-sm font-medium">가상계좌</p>
+                  </button>
                 </div>
               </div>
             </div>
-          </form>
+
+            {/* 결제 요약 */}
+            <div className="lg:col-span-1">
+              <div className="bg-white rounded-lg p-6 sticky top-32">
+                <h2 className="text-lg font-semibold mb-4">결제 금액</h2>
+
+                <div className="space-y-3 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">상품 금액</span>
+                    <span>{formatPrice(totalPrice)}원</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">배송비</span>
+                    <span>
+                      {shippingFee === 0 ? (
+                        <span className="text-green-600">무료</span>
+                      ) : (
+                        `${formatPrice(shippingFee)}원`
+                      )}
+                    </span>
+                  </div>
+                </div>
+
+                <Separator className="my-4" />
+
+                <div className="flex justify-between items-center mb-6">
+                  <span className="font-semibold">총 결제 금액</span>
+                  <span className="text-xl font-bold text-primary">
+                    {formatPrice(finalPrice)}원
+                  </span>
+                </div>
+
+                <Button
+                  type="button"
+                  className="w-full"
+                  size="lg"
+                  disabled={isProcessing || !ready}
+                  onClick={handlePayment}
+                >
+                  {isProcessing
+                    ? '결제 처리 중...'
+                    : !ready
+                    ? '결제 준비 중...'
+                    : `${formatPrice(finalPrice)}원 결제하기`}
+                </Button>
+
+                {/* 토스페이먼츠 로고 */}
+                <div className="mt-4 text-center">
+                  <p className="text-xs text-muted-foreground">
+                    결제는 토스페이먼츠를 통해 안전하게 처리됩니다
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </main>
 
